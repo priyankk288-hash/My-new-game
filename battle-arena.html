@@ -1,0 +1,257 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Battle Arena</title>
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;background:#080d19;color:white;
+ font-family:Arial;text-align:center;overflow:hidden
+}
+h1{color:#00eaff;text-shadow:0 0 15px #00eaff}
+#hud{
+ display:flex;justify-content:space-around;
+ padding:10px;background:#111c30;font-size:17px
+}
+canvas{
+ display:block;margin:auto;
+ background:linear-gradient(#101c35,#172b36);
+ width:100%;max-width:650px;
+ height:65vh;touch-action:none
+}
+button{
+ background:#00c8ff;color:#00121c;border:0;
+ padding:12px 20px;border-radius:10px;
+ font-weight:bold;margin:5px;font-size:16px
+}
+#controls{display:flex;justify-content:center;flex-wrap:wrap}
+#overlay{
+ position:fixed;inset:0;background:#000c;
+ display:flex;align-items:center;justify-content:center;
+ flex-direction:column
+}
+#overlay h2{font-size:35px;color:#00eaff}
+</style>
+</head>
+<body>
+
+<h1>⚔ BATTLE ARENA ⚔</h1>
+
+<div id="hud">
+ <span>❤️ <b id="hp">100</b></span>
+ <span>🏆 <b id="score">0</b></span>
+ <span>👾 <b id="level">1</b></span>
+</div>
+
+<canvas id="game"></canvas>
+
+<div id="controls">
+ <button id="left">⬅ LEFT</button>
+ <button id="fire">🔫 FIRE</button>
+ <button id="right">RIGHT ➡</button>
+ <button id="pause">⏸ PAUSE</button>
+</div>
+
+<div id="overlay">
+ <h2>BATTLE ARENA</h2>
+ <p>Defend yourself and defeat enemies!</p>
+ <button id="start">▶ START GAME</button>
+</div>
+
+<script>
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+
+canvas.width=650;
+canvas.height=500;
+
+let player={x:305,y:425,w:40,h:45};
+let bullets=[],enemies=[],particles=[];
+let score=0,hp=100,level=1;
+let running=false,paused=false;
+let keys={left:false,right:false,fire:false};
+let lastShot=0,spawnTimer=0;
+let audio;
+
+function sound(freq,duration,type="square"){
+ try{
+  audio=audio||new(window.AudioContext||window.webkitAudioContext)();
+  const osc=audio.createOscillator();
+  const gain=audio.createGain();
+  osc.type=type;
+  osc.frequency.value=freq;
+  gain.gain.setValueAtTime(.08,audio.currentTime);
+  gain.gain.exponentialRampToValueAtTime(.001,audio.currentTime+duration);
+  osc.connect(gain);gain.connect(audio.destination);
+  osc.start();osc.stop(audio.currentTime+duration);
+ }catch(e){}
+}
+
+function shoot(){
+ if(Date.now()-lastShot<250)return;
+ lastShot=Date.now();
+ bullets.push({x:player.x+18,y:player.y,v:8});
+ sound(650,.12);
+}
+
+function spawnEnemy(){
+ enemies.push({
+  x:Math.random()*600+10,y:-40,
+  size:30+Math.random()*10,
+  speed:1.5+level*.3
+ });
+}
+
+function explosion(x,y){
+ for(let i=0;i<12;i++){
+  particles.push({
+   x,y,vx:(Math.random()-.5)*7,
+   vy:(Math.random()-.5)*7,life:25
+  });
+ }
+ sound(130,.2,"sawtooth");
+}
+
+function drawPlayer(){
+ ctx.font="38px Arial";
+ ctx.fillText("🛡️",player.x,player.y+35);
+ ctx.fillStyle="#00eaff";
+ ctx.fillRect(player.x+17,player.y-12,7,20);
+}
+
+function draw(){
+ ctx.clearRect(0,0,650,500);
+
+ // Stars
+ for(let i=0;i<35;i++){
+  let x=(i*97)%650;
+  let y=(i*71+Date.now()*.025)%500;
+  ctx.fillStyle="#ffffff55";
+  ctx.fillRect(x,y,2,2);
+ }
+
+ drawPlayer();
+
+ bullets.forEach(b=>{
+  ctx.fillStyle="#00ffff";
+  ctx.shadowBlur=15;ctx.shadowColor="#00ffff";
+  ctx.fillRect(b.x,b.y,5,15);
+  ctx.shadowBlur=0;
+ });
+
+ enemies.forEach(e=>{
+  ctx.font="35px Arial";
+  ctx.fillText("👾",e.x,e.y);
+ });
+
+ particles.forEach(p=>{
+  ctx.fillStyle="#ffb000";
+  ctx.fillRect(p.x,p.y,5,5);
+ });
+}
+
+function update(){
+ if(!running||paused)return;
+
+ if(keys.left)player.x=Math.max(0,player.x-5);
+ if(keys.right)player.x=Math.min(610,player.x+5);
+ if(keys.fire)shoot();
+
+ bullets.forEach(b=>b.y-=b.v);
+ bullets=bullets.filter(b=>b.y>-20);
+
+ spawnTimer++;
+ if(spawnTimer>Math.max(18,65-level*4)){
+  spawnEnemy();spawnTimer=0;
+ }
+
+ enemies.forEach(e=>{
+  e.y+=e.speed;
+
+  bullets.forEach(b=>{
+   if(b.x>e.x&&b.x<e.x+35&&
+      b.y>e.y-30&&b.y<e.y){
+    e.dead=true;b.dead=true;
+    score+=10;
+    explosion(e.x,e.y);
+   }
+  });
+
+  if(e.y>460){
+   e.dead=true;
+   hp-=10;
+   sound(100,.3);
+  }
+ });
+
+ enemies=enemies.filter(e=>!e.dead);
+ bullets=bullets.filter(b=>!b.dead);
+
+ particles.forEach(p=>{
+  p.x+=p.vx;p.y+=p.vy;p.life--;
+ });
+ particles=particles.filter(p=>p.life>0);
+
+ level=Math.floor(score/100)+1;
+
+ document.getElementById("hp").textContent=hp;
+ document.getElementById("score").textContent=score;
+ document.getElementById("level").textContent=level;
+
+ if(hp<=0)gameOver();
+}
+
+function loop(){
+ if(running&&!paused)update();
+ if(running)draw();
+ requestAnimationFrame(loop);
+}
+
+function gameOver(){
+ running=false;
+ document.querySelector("#overlay h2").textContent="GAME OVER!";
+ document.querySelector("#overlay p").textContent=
+ "Your Score: "+score;
+ document.getElementById("start").textContent="🔄 PLAY AGAIN";
+ document.getElementById("overlay").style.display="flex";
+ sound(90,.5,"sawtooth");
+}
+
+function startGame(){
+ player.x=305;
+ bullets=[];enemies=[];particles=[];
+ score=0;hp=100;level=1;
+ paused=false;running=true;
+ document.getElementById("overlay").style.display="none";
+ sound(500,.2);
+}
+
+function hold(id,key){
+ const el=document.getElementById(id);
+ el.addEventListener("pointerdown",e=>{
+  e.preventDefault();keys[key]=true;
+ });
+ ["pointerup","pointerleave","pointercancel"].forEach(ev=>
+  el.addEventListener(ev,()=>keys[key]=false));
+}
+
+hold("left","left");
+hold("right","right");
+hold("fire","fire");
+
+document.getElementById("start").onclick=startGame;
+
+document.getElementById("pause").onclick=()=>{
+ if(!running)return;
+ paused=!paused;
+ document.getElementById("pause").textContent=
+ paused?"▶ RESUME":"⏸ PAUSE";
+};
+
+loop();
+</script>
+</body>
+</html>
